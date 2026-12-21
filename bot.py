@@ -19,6 +19,10 @@ class DummyHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"Bot is running")
 
+    def do_HEAD(self):
+        self.send_response(200)
+        self.end_headers()
+
 def run_dummy_server():
     port = int(os.environ.get("PORT", 8080))
     server = HTTPServer(("0.0.0.0", port), DummyHandler)
@@ -57,7 +61,7 @@ def save_report(report_data):
         with open(REPORTS_FILE, "w", encoding="utf-8") as f:
             json.dump(reports, f, ensure_ascii=False, indent=2)
     except Exception as e:
-        print("خطا در ذخیره گزارش:", e)
+        print("خطا در ذخیره گزارش:", e, flush=True)
 
 def api_call(method, data=None, max_retries=4):
     url = BASE_URL + method
@@ -76,14 +80,14 @@ def api_call(method, data=None, max_retries=4):
         except urllib.error.HTTPError as e:
             if e.code in (500, 502, 503, 504):
                 wait = min(2 ** attempt, 8)
-                print(f"⚠️ خطای سرور {e.code} - تلاش {attempt + 1}/{max_retries}، {wait} ثانیه صبر...")
+                print(f"⚠️ خطای سرور {e.code} - تلاش {attempt + 1}/{max_retries}، {wait} ثانیه صبر...", flush=True)
                 time.sleep(wait)
                 continue
-            print(f"❌ خطای HTTP {e.code}: {e.reason}")
+            print(f"❌ خطای HTTP {e.code}: {e.reason}", flush=True)
             return None
         except Exception as e:
             wait = min(2 ** attempt, 8)
-            print(f"⚠️ خطای اتصال ({e}) - تلاش {attempt + 1}/{max_retries}، {wait} ثانیه صبر...")
+            print(f"⚠️ خطای اتصال ({e}) - تلاش {attempt + 1}/{max_retries}، {wait} ثانیه صبر...", flush=True)
             time.sleep(wait)
             continue
     return None
@@ -142,7 +146,7 @@ def send_message(chat_id, text, keypad=None):
         data["chat_keypad_type"] = "New"
     res = api_call("sendMessage", data)
     if not res or res.get("status") != "OK":
-        print("خطا در ارسال پیام:", res)
+        print("خطا در ارسال پیام:", res, flush=True)
     return res
 
 def forward_message(to_chat_id, from_chat_id, message_id):
@@ -153,9 +157,9 @@ def forward_message(to_chat_id, from_chat_id, message_id):
     }
     res = api_call("forwardMessage", data)
     if res and res.get("status") == "OK":
-        print("✅ پیام با forwardMessage ارسال شد")
+        print("✅ پیام با forwardMessage ارسال شد", flush=True)
         return res
-    print("⚠️ خطای forwardMessage:", res)
+    print("⚠️ خطای forwardMessage:", res, flush=True)
     return None
 
 def send_file_to_chat(chat_id, file_id, file_type="Image", file_name="", caption=""):
@@ -176,7 +180,7 @@ def send_file_to_chat(chat_id, file_id, file_type="Image", file_name="", caption
         }
         res = api_call("sendFile", data)
         if res and res.get("status") == "OK":
-            print(f"✅ فایل با sendFile ارسال شد (type={t})")
+            print(f"✅ فایل با sendFile ارسال شد (type={t})", flush=True)
             return res
     return None
 
@@ -364,14 +368,14 @@ def finalize_session(chat_id):
     else:
         send_message(chat_id, "✅ گزارش شما با موفقیت ثبت و برای مدیر ارسال شد.", STUDENT_MAIN_KEYPAD)
 
-print("در حال اتصال به روبیکا...")
+print("در حال اتصال به روبیکا...", flush=True)
 me = api_call("getMe", {})
 if me and me.get("status") == "OK":
-    print("✅ ربات با موفقیت وصل شد!")
+    print("✅ ربات با موفقیت وصل شد!", flush=True)
 else:
-    print("❌ خطا در توکن یا اتصال:", me)
+    print("❌ خطا در توکن یا اتصال:", me, flush=True)
 
-print("در حال پاکسازی پیام‌های قدیمی...")
+print("در حال پاکسازی پیام‌های قدیمی...", flush=True)
 last_offset_id = None
 for _ in range(10):
     payload = {"limit": 50}
@@ -387,9 +391,9 @@ for _ in range(10):
         last_offset_id = str(nxt)
     if not upds:
         break
-    time.sleep(0.4)
+    time.sleep(0.2)
 
-print("✅ ربات آماده است! حالا توی روبیکا به ربات /start بده...")
+print("✅ ربات آماده است! حالا توی روبیکا به ربات /start بده...", flush=True)
 
 while True:
     payload = {"limit": 50}
@@ -398,7 +402,7 @@ while True:
 
     res = api_call("getUpdates", payload)
     if not res or res.get("status") != "OK":
-        time.sleep(2)
+        time.sleep(1)
         continue
 
     data = res.get("data") or {}
@@ -429,7 +433,7 @@ while True:
 
         if upd_type == "StartedBot":
             now = time.time()
-            if now - recent_starts.get(chat_id, 0) > 2:
+            if now - recent_starts.get(chat_id, 0) > 1:
                 recent_starts[chat_id] = now
                 user_sessions.pop(chat_id, None)
                 if is_admin(chat_id):
@@ -455,11 +459,11 @@ while True:
         if not text and not btn_id and not file_id:
             continue
 
-        print(f"📩 پیام | chat_id={chat_id} | متن={text} | btn={btn_id} | فایل={bool(file_id)} ({file_type})")
+        print(f"📩 پیام | chat_id={chat_id} | متن={text} | btn={btn_id} | فایل={bool(file_id)} ({file_type})", flush=True)
 
         if text == "/start":
             now = time.time()
-            if now - recent_starts.get(chat_id, 0) > 2:
+            if now - recent_starts.get(chat_id, 0) > 1:
                 recent_starts[chat_id] = now
                 user_sessions.pop(chat_id, None)
                 if is_admin(chat_id):
@@ -618,4 +622,4 @@ while True:
         else:
             send_student_main_menu(chat_id)
 
-    time.sleep(1.5)
+    time.sleep(1)
