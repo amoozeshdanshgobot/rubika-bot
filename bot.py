@@ -588,10 +588,9 @@ while True:
                             if not sent_ok:
                                 send_message(target_chat, f"📎 فایل پاسخ (نوع: {iftype})\n{itext}")
 
-                    # متن ویرایش شده درخواستی
                     send_message(
                         target_chat,
-                        "✅ برای ارسال پیام جدید از دکمه «ارتباط با مدیر» استفاده کنید.",
+                        "✅ برای ارسال پیام جدید می‌توانید از دکمه ارتباط با مدیر استفاده کنید",
                         STUDENT_MAIN_KEYPAD
                     )
                     admin_reply_state.pop(chat_id, None)
