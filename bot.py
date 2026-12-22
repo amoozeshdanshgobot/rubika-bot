@@ -132,6 +132,18 @@ STUDENT_TEST_KEYPAD = make_keypad([
     [btn("🔙 بازگشت به منوی مدیریت", "back_admin_menu")]
 ])
 
+# ===== کیبوردهای پاسخ مدیر به دانشجو (فقط بخش ارتباط با مدیر) =====
+def make_reply_student_keypad(student_chat_id):
+    return make_keypad([
+        [btn("↩️ پاسخ به این دانشجو", f"reply_student_{student_chat_id}")],
+        [btn("🔙 بازگشت به منوی مدیریت", "back_admin_menu")]
+    ])
+
+ADMIN_REPLY_KEYPAD = make_keypad([
+    [btn("✅ ارسال پاسخ به دانشجو", "send_admin_reply")],
+    [btn("🔙 انصراف و بازگشت", "cancel_admin_reply")]
+])
+
 CATEGORY_TITLES = {
     "issue_video": "🎬 مشکل در دانلود ویدیو",
     "issue_notes": "📄 مشکل در دانلود جزوه",
@@ -246,6 +258,7 @@ def extract_file_info(msg):
 
 user_sessions = {}
 admin_test_mode = {}
+admin_reply_state = {}
 processed_updates = set()
 recent_starts = {}
 
@@ -263,6 +276,7 @@ def send_student_main_menu(chat_id, test_mode=False):
 
 def send_admin_main_menu(chat_id):
     admin_test_mode.pop(chat_id, None)
+    admin_reply_state.pop(chat_id, None)
     send_message(
         chat_id,
         "👨‍💼 سلام مدیر عزیز!\nبه پنل مدیریت ربات پشتیبانی خوش آمدید.\nلطفاً یکی از گزینه‌های زیر را انتخاب کنید:",
@@ -362,6 +376,16 @@ def finalize_session(chat_id):
                     fallback += f"\nتوضیح: {text}"
                 send_message(ADMIN_ID, fallback)
 
+    # در بخش «ارتباط با مدیر»، دکمه پاسخ به دانشجو برای مدیر ارسال شود
+    if category == "contact_admin" and not test_mode:
+        send_message(
+            ADMIN_ID,
+            f"💬 پایان پیام بخش «ارتباط با مدیر»\n"
+            f"🆔 آیدی دانشجو: {chat_id}\n\n"
+            "در صورت نیاز می‌توانید با دکمه زیر به همین دانشجو پاسخ دهید:",
+            make_reply_student_keypad(chat_id)
+        )
+
     user_sessions.pop(chat_id, None)
     if test_mode and is_admin(chat_id):
         send_student_main_menu(chat_id, test_mode=True)
@@ -436,6 +460,7 @@ while True:
             if now - recent_starts.get(chat_id, 0) > 1:
                 recent_starts[chat_id] = now
                 user_sessions.pop(chat_id, None)
+                admin_reply_state.pop(chat_id, None)
                 if is_admin(chat_id):
                     send_admin_main_menu(chat_id)
                 else:
@@ -466,6 +491,7 @@ while True:
             if now - recent_starts.get(chat_id, 0) > 1:
                 recent_starts[chat_id] = now
                 user_sessions.pop(chat_id, None)
+                admin_reply_state.pop(chat_id, None)
                 if is_admin(chat_id):
                     send_admin_main_menu(chat_id)
                 else:
@@ -478,16 +504,129 @@ while True:
 
         if text == "/admin" and is_admin(chat_id):
             user_sessions.pop(chat_id, None)
+            admin_reply_state.pop(chat_id, None)
             send_admin_main_menu(chat_id)
             continue
 
         if text == "/cancel":
             user_sessions.pop(chat_id, None)
+            admin_reply_state.pop(chat_id, None)
             if is_admin(chat_id):
                 send_admin_main_menu(chat_id)
             else:
                 send_student_main_menu(chat_id)
             continue
+
+        # ===== بخش پاسخ مدیر به دانشجو (فقط در بخش ارتباط با مدیر) =====
+        if is_admin(chat_id):
+            if btn_id.startswith("reply_student_"):
+                target_student = btn_id[len("reply_student_"):].strip()
+                admin_test_mode.pop(chat_id, None)
+                user_sessions.pop(chat_id, None)
+                admin_reply_state[chat_id] = {
+                    "target": target_student,
+                    "items": []
+                }
+                send_message(
+                    chat_id,
+                    f"✍️ در حال پاسخ به دانشجو:\n{target_student}\n\n"
+                    "لطفاً متن، عکس یا فیلم پاسخ خود را بفرستید.\n"
+                    "سپس روی دکمه «✅ ارسال پاسخ به دانشجو» بزنید:",
+                    ADMIN_REPLY_KEYPAD
+                )
+                continue
+
+            reply_state = admin_reply_state.get(chat_id)
+            if reply_state:
+                if btn_id == "cancel_admin_reply" or text in ["🔙 انصراف و بازگشت", "🔙 بازگشت به منوی مدیریت", "بازگشت به منوی اصلی"]:
+                    admin_reply_state.pop(chat_id, None)
+                    send_admin_main_menu(chat_id)
+                    continue
+
+                if btn_id == "send_admin_reply" or text == "✅ ارسال پاسخ به دانشجو":
+                    items_to_send = reply_state.get("items") or []
+                    if not items_to_send:
+                        send_message(
+                            chat_id,
+                            "⚠️ هنوز هیچ پاسخی ننوشته یا ارسال نکرده‌اید!\n"
+                            "ابتدا متن، عکس یا فیلم پاسخ را بفرستید.",
+                            ADMIN_REPLY_KEYPAD
+                        )
+                        continue
+
+                    target_chat = str(reply_state.get("target") or "").strip()
+                    if not target_chat:
+                        admin_reply_state.pop(chat_id, None)
+                        send_message(chat_id, "⚠️ آیدی دانشجو نامعتبر است.", ADMIN_MAIN_KEYPAD)
+                        continue
+
+                    send_message(target_chat, "📩 پاسخ جدید از طرف مدیر:", STUDENT_MAIN_KEYPAD)
+
+                    for idx, it in enumerate(items_to_send, start=1):
+                        ikind = it.get("kind")
+                        itext = (it.get("text") or "").strip()
+
+                        if ikind == "text":
+                            send_message(target_chat, f"💬 {itext}")
+                        elif ikind == "file":
+                            ifile_id = it.get("file_id")
+                            iftype = it.get("file_type") or "Image"
+                            ifname = it.get("file_name") or ""
+                            imsg_id = it.get("msg_id")
+                            sent_ok = False
+
+                            if imsg_id:
+                                res_fwd = forward_message(target_chat, chat_id, imsg_id)
+                                if res_fwd:
+                                    sent_ok = True
+
+                            if not sent_ok and ifile_id:
+                                res_file = send_file_to_chat(target_chat, ifile_id, iftype, ifname, itext)
+                                if res_file:
+                                    sent_ok = True
+
+                            if not sent_ok:
+                                send_message(target_chat, f"📎 فایل پاسخ (نوع: {iftype})\n{itext}")
+
+                    send_message(
+                        target_chat,
+                        "✅ برای ارسال پیام جدید می‌توانید از منوی بالا استفاده کنید.",
+                        STUDENT_MAIN_KEYPAD
+                    )
+                    admin_reply_state.pop(chat_id, None)
+                    send_message(
+                        chat_id,
+                        f"✅ پاسخ شما با موفقیت برای دانشجو ({target_chat}) ارسال شد.",
+                        ADMIN_MAIN_KEYPAD
+                    )
+                    continue
+
+                if file_id:
+                    reply_state["items"].append({
+                        "kind": "file",
+                        "file_id": file_id,
+                        "file_type": file_type,
+                        "file_name": file_name,
+                        "text": text,
+                        "msg_id": msg_id,
+                        "from_chat_id": chat_id
+                    })
+                elif text:
+                    reply_state["items"].append({
+                        "kind": "text",
+                        "text": text
+                    })
+                else:
+                    continue
+
+                cnt = len(reply_state["items"])
+                send_message(
+                    chat_id,
+                    f"✅ مورد شماره {cnt} از پاسخ آماده شد.\n"
+                    "می‌توانید پیام، عکس یا فیلم بعدی را بفرستید، یا برای ارسال نهایی روی دکمه زیر بزنید:",
+                    ADMIN_REPLY_KEYPAD
+                )
+                continue
 
         # ===== بخش مدیریت =====
         if is_admin(chat_id) and not admin_test_mode.get(chat_id):
